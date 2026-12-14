@@ -4,6 +4,8 @@ Stand-alone app for checking files to see if they have been archived in UCSC PPD
 ## Overview
 **Batch Archived or Not** is a Python-based desktop application designed to help users check whether files stored in a local directory are archived on a remote server. The app offers both recursive file search and selective reporting features, and allows users to save results in JSON or Excel formats.
 
+**Supported platform:** The desktop client is intended only for Windows employee workstations. This does not restrict the operating system of the separate Archives App server.
+
 ## Features
 - **File Checking**: Verifies whether files in a specified directory (and optionally sub-directories) exist on a remote server using an API.
 - **File Size Limit**: Automatically skips files larger than 1000MB to prevent timeout issues and excessive network usage.
