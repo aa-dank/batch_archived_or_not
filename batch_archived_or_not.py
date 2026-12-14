@@ -35,6 +35,29 @@ MAX_FILE_SIZE_MB = 1000
 
 basedir = os.path.dirname(__file__)
 
+
+def _windows_long_path(path):
+    """Return a Windows extended-length path while preserving non-Windows paths."""
+    if os.name != "nt":
+        return path
+
+    if path.startswith("\\\\?\\"):
+        return path
+    path = os.path.abspath(path)
+    if path.startswith("\\\\"):
+        return "\\\\?\\UNC\\" + path[2:]
+    return "\\\\?\\" + path
+
+
+def _display_path(path):
+    """Remove a Windows extended-length prefix for logs and exported results."""
+    # Keep the internal \?\ prefix out of user-visible paths and saved results
+    if path.startswith("\\\\?\\UNC\\"):
+        return "\\\\" + path[8:]
+    if path.startswith("\\\\?\\"):
+        return path[4:]
+    return path
+
 class HeavyLifter(QThread):
     """
     A QThread subclass that handles the heavy lifting of file processing and HTTP API calls.
@@ -261,7 +284,7 @@ class HeavyLifter(QThread):
                 client=client,
             )
             self.debug_log(f"Initializing HTTP client for: {archives_app.file_locations_url_template}", "info")
-            for root, _, files in os.walk(self.path):
+            for root, _, files in os.walk(_windows_long_path(self.path)): # traverse using extended path
                 if self.stop:
                     self.debug_log("Process canceled by user", "warning")
                     self.finished.emit("<br><b>Process canceled.</b>")
@@ -282,16 +305,24 @@ class HeavyLifter(QThread):
                         self.debug_log(f"Ignoring file: {file}", "debug")
                         continue
 
-                    filepath = os.path.join(root, file)
-                    path_relative_to_files_location = os.path.relpath(filepath, self.path)
+                    # use the prefixed path for file I/O and the plain path for display/export
+                    filepath_fs = os.path.join(root, file)
+                    filepath = _display_path(filepath_fs)
+                    path_relative_to_files_location = os.path.relpath(
+                        filepath, _display_path(self.path)
+                    )
                     file_locations = []
 
                     self.debug_log(f"Processing file: {filepath}", "info")
-                    
+
+                    # reset per-file state so a past request cannot affect error log
+                    request_start_time = None
+                    response = None
+
                     # open file and send to server endpoint
                     try:
                         # Calculate adaptive timeout based on file size
-                        file_size_mb = os.path.getsize(filepath) / (1024 * 1024)
+                        file_size_mb = os.path.getsize(filepath_fs) / (1024 * 1024)
                         
                         self.debug_log(f"File size: {file_size_mb:.2f}MB", "debug")
                         
@@ -328,7 +359,7 @@ class HeavyLifter(QThread):
                         request_start_time = time.time()
                         
                         response = archives_app.file_locations(
-                            filepath,
+                            filepath_fs,
                             timeout=timeout,
                         )
                             
@@ -385,13 +416,13 @@ class HeavyLifter(QThread):
                                     self.finished.emit("<pre>    {}</pre>".format(location))
                     except Exception as e:
                         # Calculate partial request time if the request was started
-                        if 'request_start_time' in locals():
+                        if request_start_time is not None:
                             failed_request_duration = time.time() - request_start_time
                             total_api_time += failed_request_duration
                             self.debug_log(f"Failed API request took {failed_request_duration:.3f} seconds", "warning")
                         
                         error_message = ""
-                        if 'response' in locals() and hasattr(response, 'status_code') and response.status_code in [404, 400, 500, 405]:
+                        if response is not None and response.status_code in [404, 400, 500, 405]:
                             error_message = f"HTTP {response.status_code}: {response.text}"
                             self.debug_log(f"HTTP error for {filepath}: {error_message}", "error")
                             self.error.emit(f"Request Error for {path_relative_to_files_location}:<br>{response.text}")
@@ -414,7 +445,8 @@ class HeavyLifter(QThread):
                     results[filepath] = file_locations
                     self.debug_log(f"Successfully processed file {filepath} ({progress_bar_counter}/{progress_bar_max})", "info")
 
-                if root == self.path and not self.recursive:
+                # The walked root has a long-path prefix, so do not compare it to self.path.
+                if not self.recursive:
                     self.debug_log("Non-recursive mode: breaking after root directory", "debug")
                     break
 
@@ -451,7 +483,8 @@ class HeavyLifter(QThread):
 
         self.debug_log("Starting file count calculation", "info")
         self.finished.emit("<b>Calculating file count...</b>")
-        for root, _, files in os.walk(self.path):
+        # Count files with the same long-path support as the processing pass.
+        for root, _, files in os.walk(_windows_long_path(self.path)):
             dir_file_count = 0
             for file in files:
                 if not self.ignore_file(file):
