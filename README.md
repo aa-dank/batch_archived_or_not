@@ -97,6 +97,15 @@ APP_API_PASSWORD = 'your_password'
 python batch_archived_or_not.py
 ```
 
+## Build New Executable
+From the project root, with the project dependencies installed using `uv`, run:
+
+```powershell
+uv run pyinstaller --clean --onefile --noconsole --icon="app_icon_.ico" --add-data="pyproject.toml;." batch_archived_or_not.py
+```
+
+PyInstaller writes the executable to the `dist` directory.
+
 ## Notes
 - **File Size Limit**: Files larger than 1000MB are automatically skipped to prevent timeouts and network issues. These files are recorded in the results with a "Skipped" status indicating they exceeded the size limit. The limit can be adjusted by modifying the `MAX_FILE_SIZE_MB` constant in the source code.
 - **Adaptive Timeouts**: The application uses intelligent timeout settings that scale with file size. Small files timeout faster, while larger files get more time to upload from network-mounted drives. Connection timeouts are kept short (10 seconds) while file upload timeouts adapt from 60 seconds up to 10 minutes for very large files.
